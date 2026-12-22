@@ -60,6 +60,57 @@ LightGBM watch-time RMSE (`log1p(play_time_ms)`): 1.9294 on `test_std`, 1.5730 o
 - Recall@200 on `test_std`: 0.40% (2,000 positives) vs 0.13% random.
 - Recall@200 on `test_rand`: 0.15% (1,347 positives) vs 0.13% random.
 
+### Classification metrics
+
+Thresholds are fixed at `0.5` for `is_click` and `long_view`, and `0.05` for `is_like` (because `is_like` is heavily imbalanced: 1.61% positive on `test_std` and 0.56% positive on `test_rand`).
+
+#### `test_rand` (42,598 rows)
+
+| Model | Target | Thr | Accuracy | Precision | Recall | F1 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| LightGBM | `is_click` | 0.50 | 0.5322 | 0.2405 | 0.7802 | 0.3677 |
+| MMOE | `is_click` | 0.50 | 0.4524 | 0.2214 | 0.8509 | 0.3514 |
+| LightGBM | `long_view` | 0.50 | 0.7976 | 0.1816 | 0.3993 | 0.2496 |
+| DIN | `long_view` | 0.50 | 0.7219 | 0.1636 | 0.5592 | 0.2532 |
+| MMOE | `long_view` | 0.50 | 0.6980 | 0.1517 | 0.5625 | 0.2390 |
+| LightGBM | `is_like` | 0.05 | 0.9299 | 0.0559 | 0.7300 | 0.1038 |
+| MMOE | `is_like` | 0.05 | 0.9146 | 0.0449 | 0.7089 | 0.0845 |
+
+#### `test_std` (6,616,146 rows)
+
+| Model | Target | Thr | Accuracy | Precision | Recall | F1 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| LightGBM | `is_click` | 0.50 | 0.7130 | 0.6549 | 0.5066 | 0.5713 |
+| MMOE | `is_click` | 0.50 | 0.6934 | 0.5783 | 0.6931 | 0.6305 |
+| LightGBM | `long_view` | 0.50 | 0.7665 | 0.6322 | 0.2530 | 0.3614 |
+| DIN | `long_view` | 0.50 | 0.7657 | 0.5750 | 0.3943 | 0.4678 |
+| MMOE | `long_view` | 0.50 | 0.7592 | 0.5554 | 0.3903 | 0.4585 |
+| LightGBM | `is_like` | 0.05 | 0.9437 | 0.1762 | 0.6820 | 0.2801 |
+| MMOE | `is_like` | 0.05 | 0.9298 | 0.1412 | 0.6636 | 0.2329 |
+
+#### Confusion matrices
+
+| Split | Model | Target | Thr | TN | FP | FN | TP |
+| :--- | :--- | :--- | :---: | ---: | ---: | ---: | ---: |
+| `test_std` | LightGBM | `is_click` | 0.50 | 3,452,388 | 666,560 | 1,232,075 | 1,265,123 |
+| `test_std` | MMOE | `is_click` | 0.50 | 2,857,054 | 1,261,894 | 766,461 | 1,730,737 |
+| `test_std` | LightGBM | `long_view` | 0.50 | 4,634,042 | 254,391 | 1,290,518 | 437,195 |
+| `test_std` | DIN | `long_view` | 0.50 | 4,384,844 | 503,589 | 1,046,435 | 681,278 |
+| `test_std` | MMOE | `long_view` | 0.50 | 4,348,737 | 539,696 | 1,053,388 | 674,325 |
+| `test_std` | LightGBM | `is_like` | 0.05 | 6,170,854 | 338,979 | 33,804 | 72,509 |
+| `test_std` | MMOE | `is_like` | 0.05 | 6,080,947 | 428,886 | 35,769 | 70,544 |
+| `test_rand` | LightGBM | `is_click` | 0.50 | 16,878 | 18,294 | 1,632 | 5,794 |
+| `test_rand` | MMOE | `is_click` | 0.50 | 12,951 | 22,221 | 1,107 | 6,319 |
+| `test_rand` | LightGBM | `long_view` | 0.50 | 32,543 | 6,464 | 2,157 | 1,434 |
+| `test_rand` | DIN | `long_view` | 0.50 | 28,744 | 10,263 | 1,583 | 2,008 |
+| `test_rand` | MMOE | `long_view` | 0.50 | 27,712 | 11,295 | 1,571 | 2,020 |
+| `test_rand` | LightGBM | `is_like` | 0.05 | 39,438 | 2,923 | 64 | 173 |
+| `test_rand` | MMOE | `is_like` | 0.05 | 38,791 | 3,570 | 69 | 168 |
+
+Positive base rates: `is_click` 37.74% (`test_std`) vs 17.43% (`test_rand`); `long_view` 26.11% vs 8.43%; `is_like` 1.61% vs 0.56%.
+
+Because these models sort a feed rather than making hard binary decisions, `GAUC` and `NDCG@10` are the primary metrics. At fixed thresholds, the confusion matrices mainly show the operating-point tradeoff: LightGBM gives higher precision across targets, while DIN and MMOE capture more positives (higher recall and higher `test_std` F1 on `is_click` and `long_view`). Precision drops sharply on `test_rand` because positive rates are 2-3x lower under random exposure, and `is_like` accuracy sits above 0.91 mostly due to class imbalance.
+
 ## Notes from the runs
 
 - Global AUC overstates ranking quality on sparse targets: `is_like` hits 0.9128 AUC on `test_std`, while per-user GAUC is 0.6361.
