@@ -1,0 +1,29 @@
+# Datasets & preprocessed files
+*.csv
+*.parquet
+*.npy
+*.tar.gz
+*.zip
+
+# Model artifacts & indices
+*.pkl
+*.pt
+*.pth
+*.ckpt
+*.bin
+artifacts/
+parquets/
+processed/
+duck_tmp/
+
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
