@@ -1,5 +1,3 @@
-"""Standalone feed simulation module for Path B (Two-Tower v2 + FAISS -> MMOE v2)."""
-
 import argparse
 import os
 import pickle
@@ -23,9 +21,8 @@ VIDEO_COL_NAMES = [
 OUTPUT_COLS = ["video_id", "author_id", "orig_tag", "p_click", "p_lv", "p_like", "score"]
 
 
+# two-tower retrieval model matching kuairand_mmoe.ipynb
 class TwoTower(nn.Module):
-    """Exact Two-Tower v2 architecture matching kuairand_mmoe.ipynb."""
-
     def __init__(self, n_u, n_v, n_a, n_t, dim=64):
         super().__init__()
         self.u_emb = nn.Embedding(n_u, 32)
@@ -44,9 +41,8 @@ class TwoTower(nn.Module):
         return F.normalize(self.v_net(torch.cat([self.v_emb(v), self.a_emb(a), self.t_emb(t)], dim=-1)), dim=-1)
 
 
+# standalone simulator backed by Two-Tower, FAISS, and MMOE
 class MMOEFeedSimulator:
-    """Loads saved Path B artifacts and serves hybrid Two-Tower + FAISS -> MMOE v2 recommendations."""
-
     def __init__(self, art_dir=DEFAULT_ART_DIR, device=None):
         self.art_dir = Path(art_dir)
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -107,9 +103,10 @@ class MMOEFeedSimulator:
             pop_vids = train[train["video_id"] != 0].groupby("video_id")["long_view"].sum().nlargest(50).index
             self.pop_pool = self.cands[self.cands["video_id"].isin(pop_vids)]
         else:
-            print("Note: train.parquet not found; using first 50 candidates as popularity fallback.")
+            print("train.parquet not found; falling back to first 50 candidates.")
             self.pop_pool = self.cands.head(50)
 
+    # build padded (1, 20) history array
     def _make_hist_array(self, hist_list):
         hist = np.zeros((1, 20), dtype=np.int32)
         recent = (hist_list or [])[-20:]
@@ -117,6 +114,7 @@ class MMOEFeedSimulator:
             hist[0, :len(recent)] = recent
         return hist
 
+    # format scaled inputs for DeepCTR MMOE
     def _make_input(self, df, hist_mat):
         d = {c: df[c].values for c in self.cat_cols}
         for c in self.num_cols:
@@ -126,8 +124,8 @@ class MMOEFeedSimulator:
         d["seq_length"] = (hist_mat != 0).sum(axis=1).astype("int32")
         return d
 
+    # hybrid candidate lookup using FAISS plus popular videos
     def retrieve(self, user_id, hist_list=None, seen_set=None, faiss_k=150):
-        """Hybrid retrieval: faiss_k Two-Tower candidates + 50 popular Train videos."""
         u = int(user_id) if (user_id is not None and int(user_id) in self.u_lookup.index) else 0
         hist = self._make_hist_array(hist_list)
         seen = seen_set or set()
@@ -141,6 +139,7 @@ class MMOEFeedSimulator:
         pool = pd.concat([self.cands.iloc[idx[0]], self.pop_pool]).drop_duplicates("video_id")
         return pool[~pool["video_id"].isin(seen)].copy(), hist, u
 
+    # skip consecutive videos from the same author
     def _diverse_top_k(self, pool, k):
         chosen, last_author = [], None
         for _, row in pool.iterrows():
@@ -153,8 +152,8 @@ class MMOEFeedSimulator:
             return pd.DataFrame(columns=OUTPUT_COLS)
         return pd.DataFrame(chosen)[OUTPUT_COLS].round(4)
 
+    # score candidate rows with MMOE
     def score_pool(self, user_id, pool, hist_list=None):
-        """Scores an explicit candidate DataFrame using MMOE v2."""
         if len(pool) == 0:
             return pd.DataFrame(columns=OUTPUT_COLS)
 
@@ -174,25 +173,25 @@ class MMOEFeedSimulator:
         scored["score"] = (scored["p_click"] ** 0.5) * scored["p_lv"] * (1.0 + 3.0 * scored["p_like"])
         return scored.sort_values("score", ascending=False)
 
+    # retrieve, score, and diversify top k
     def recommend(self, user_id, hist_list=None, seen_set=None, k=10):
-        """Runs full hybrid retrieval -> MMOE v2 ranking -> diversity re-ranking."""
         pool, _, u = self.retrieve(user_id, hist_list=hist_list, seen_set=seen_set)
         scored = self.score_pool(u, pool, hist_list=hist_list)
         return self._diverse_top_k(scored, int(k))
 
 
+# Gradio interface for the MMOE simulator
 def build_app(sim: MMOEFeedSimulator):
-    """Builds the standalone Gradio simulation UI for Path B (Two-Tower + FAISS -> MMOE v2)."""
-    with gr.Blocks(title="KuaiRand-1K Simulator — MMOE v2") as demo:
-        gr.Markdown("### KuaiRand-1K Feed Simulator — Path B (`Two-Tower + FAISS` → `MMOE v2`)")
+    with gr.Blocks(title="KuaiRand-1K MMOE Simulator") as demo:
+        gr.Markdown("### KuaiRand-1K Feed Simulator (Two-Tower + FAISS -> MMOE)")
         with gr.Row():
-            uid_in = gr.Number(value=sim.default_user, label="Encoded user_id (0 = guest)")
+            uid_in = gr.Number(value=sim.default_user, label="user_id (0 = guest)")
             k_in = gr.Slider(minimum=5, maximum=20, value=10, step=1, label="Top K")
-            vid_in = gr.Number(value=0, label="video_id to interact with")
+            vid_in = gr.Number(value=0, label="video_id")
 
         hist_s, seen_s = gr.State([]), gr.State(set())
-        status = gr.Textbox(value="History: [] | Seen: 0", label="Live User Session", interactive=False)
-        out = gr.Dataframe(label="Top-K Feed (MMOE v2)")
+        status = gr.Textbox(value="History: [] | Seen: 0", label="Session", interactive=False)
+        out = gr.Dataframe(label="Top-K Feed")
 
         def fmt_status(h, s, note=""):
             prefix = f"{note} | " if note else ""
@@ -208,7 +207,7 @@ def build_app(sim: MMOEFeedSimulator):
             return sim.recommend(u, new_h, new_s, int(k)), new_h, new_s, fmt_status(new_h, new_s, f"{act} {vid}")
 
         def reset_session(u, k):
-            return sim.recommend(u, [], set(), int(k)), [], set(), "Session reset | History (0): [] | Seen: 0"
+            return sim.recommend(u, [], set(), int(k)), [], set(), "History (0): [] | Seen: 0"
 
         with gr.Row():
             gr.Button("Get Feed", variant="primary").click(get_feed, [uid_in, k_in, hist_s, seen_s], [out, status])
@@ -232,15 +231,15 @@ def build_app(sim: MMOEFeedSimulator):
     return demo
 
 
+# CLI entrypoint
 def main():
-    parser = argparse.ArgumentParser(description="Run standalone MMOE v2 feed simulator.")
-    parser.add_argument("--art-dir", default=DEFAULT_ART_DIR, help="Path to artifacts directory.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--art-dir", default=DEFAULT_ART_DIR)
     parser.add_argument("--share", action="store_true", default="COLAB_RELEASE_TAG" in os.environ)
     args = parser.parse_args()
 
     sim = MMOEFeedSimulator(art_dir=args.art_dir)
-    demo = build_app(sim)
-    demo.launch(share=args.share, show_error=True)
+    build_app(sim).launch(share=args.share, show_error=True)
 
 
 if __name__ == "__main__":
