@@ -1,5 +1,3 @@
-"""Combined feed simulation module to switch between or compare LightGBM and MMOE v2."""
-
 import argparse
 import os
 import sys
@@ -8,21 +6,20 @@ from pathlib import Path
 import gradio as gr
 import pandas as pd
 
-# Allow running directly as `python simulation/sim_combined.py`
+# allow running directly via python simulation/sim_combined.py
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from simulation.sim_lightgbm import DEFAULT_ART_DIR, LightGBMFeedSimulator
 from simulation.sim_mmoe import MMOEFeedSimulator
 
-MODE_MMOE = "Path B (MMOE v2)"
-MODE_LGBM = "Path A (LightGBM)"
-MODE_COMPARE = "Side-by-Side Compare"
+MODE_MMOE = "MMOE"
+MODE_LGBM = "LightGBM"
+MODE_COMPARE = "Side-by-side"
 
 
+# ranks the same retrieved candidate pool with both LightGBM and MMOE
 class CombinedFeedSimulator:
-    """Shares one hybrid candidate pool so LightGBM and MMOE v2 can be compared fairly."""
-
     def __init__(self, art_dir=DEFAULT_ART_DIR):
         self.mmoe_sim = MMOEFeedSimulator(art_dir=art_dir)
         self.lgbm_sim = LightGBMFeedSimulator(art_dir=art_dir)
@@ -40,22 +37,22 @@ class CombinedFeedSimulator:
         return feed_lgbm, feed_mmoe
 
 
+# Gradio interface for switching or comparing both rankers
 def build_app(sim: CombinedFeedSimulator):
-    """Builds a Gradio UI to switch between LightGBM, MMOE v2, or Side-by-Side Compare."""
-    with gr.Blocks(title="KuaiRand-1K Simulator — Combined") as demo:
-        gr.Markdown("### KuaiRand-1K Feed Simulator — Switch or Compare `LightGBM` vs `MMOE v2`")
+    with gr.Blocks(title="KuaiRand-1K Combined Simulator") as demo:
+        gr.Markdown("### KuaiRand-1K Feed Simulator (LightGBM vs MMOE)")
         with gr.Row():
-            uid_in = gr.Number(value=sim.default_user, label="Encoded user_id (0 = guest)")
+            uid_in = gr.Number(value=sim.default_user, label="user_id (0 = guest)")
             mode_in = gr.Radio([MODE_MMOE, MODE_LGBM, MODE_COMPARE], value=MODE_COMPARE, label="Mode")
             k_in = gr.Slider(minimum=5, maximum=20, value=10, step=1, label="Top K")
-        vid_in = gr.Number(value=0, label="video_id to interact with")
+        vid_in = gr.Number(value=0, label="video_id")
 
         hist_s, seen_s = gr.State([]), gr.State(set())
-        status = gr.Textbox(value="History: [] | Seen: 0", label="Comparison / Session Status", interactive=False)
+        status = gr.Textbox(value="History: [] | Seen: 0", label="Session", interactive=False)
 
         with gr.Row():
-            out_mmoe = gr.Dataframe(label="Path B — MMOE v2 (Two-Tower + FAISS)", visible=True)
-            out_lgbm = gr.Dataframe(label="Path A — LightGBM (Multi-Signal)", visible=True)
+            out_mmoe = gr.Dataframe(label="MMOE", visible=True)
+            out_lgbm = gr.Dataframe(label="LightGBM", visible=True)
 
         def render(u, mode, k, h, s, note=""):
             feed_lgbm, feed_mmoe = sim.recommend_both(u, h, s, int(k))
@@ -79,7 +76,7 @@ def build_app(sim: CombinedFeedSimulator):
             return m_upd, l_upd, new_h, new_s, msg
 
         def reset_session(u, mode, k):
-            m_upd, l_upd, msg = render(u, mode, k, [], set(), "Session reset")
+            m_upd, l_upd, msg = render(u, mode, k, [], set(), "Reset")
             return m_upd, l_upd, [], set(), msg
 
         with gr.Row():
@@ -110,15 +107,15 @@ def build_app(sim: CombinedFeedSimulator):
     return demo
 
 
+# CLI entrypoint
 def main():
-    parser = argparse.ArgumentParser(description="Run combined LightGBM vs MMOE v2 feed simulator.")
-    parser.add_argument("--art-dir", default=DEFAULT_ART_DIR, help="Path to artifacts directory.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--art-dir", default=DEFAULT_ART_DIR)
     parser.add_argument("--share", action="store_true", default="COLAB_RELEASE_TAG" in os.environ)
     args = parser.parse_args()
 
     sim = CombinedFeedSimulator(art_dir=args.art_dir)
-    demo = build_app(sim)
-    demo.launch(share=args.share, show_error=True)
+    build_app(sim).launch(share=args.share, show_error=True)
 
 
 if __name__ == "__main__":
