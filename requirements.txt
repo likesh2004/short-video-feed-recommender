@@ -1,0 +1,10 @@
+pandas
+numpy
+pyarrow
+duckdb
+scikit-learn
+lightgbm
+torch
+deepctr-torch
+faiss-cpu
+gradio
