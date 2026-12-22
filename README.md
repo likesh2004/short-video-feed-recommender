@@ -92,6 +92,33 @@ Compares two complete approaches on **both standard (`test_std`) and unbiased ra
 
 ---
 
+## Interactive Simulation Modules (`simulation/`)
+
+Three standalone **Gradio** simulation apps load your saved Google Drive artifacts directly (override path via `--art-dir` or `KUAIRAND_ART_DIR`):
+
+* **`simulation/sim_lightgbm.py`** — Path A (**LightGBM**) standalone simulator (CPU, Top-K slider, `Skip / Seen`, `Reset Session`).
+* **`simulation/sim_mmoe.py`** — Path B (**`Two-Tower + FAISS` → `MMOE v2`**) standalone simulator with live last-20 history (`Watch Long`, `Like`, `Skip`, `Reset Session`).
+* **`simulation/sim_combined.py`** — Combined switcher & **Side-by-Side Compare** simulator ranking the exact same candidate pool with both LightGBM and `MMOE v2` (shows overlap count live).
+
+### Run on Google Colab (after mounting Drive)
+```bash
+!git clone https://github.com/likesh2004/short-video-feed-recommender.git
+%cd short-video-feed-recommender
+!pip install -q -r requirements.txt
+
+# Pick any one:
+!python simulation/sim_lightgbm.py --share
+!python simulation/sim_mmoe.py --share
+!python simulation/sim_combined.py --share
+```
+
+### Run Locally
+```bash
+python simulation/sim_combined.py --art-dir path/to/artifacts
+```
+
+---
+
 ## Known Limitations & Next Steps
 
 * **Retrieval (`Two-Tower v2`):** `test_rand Recall@200` is still close to random (`0.15%` vs `0.13%`) across 158K candidate videos after 3 epochs; the Gradio demo therefore blends **150 FAISS candidates + 50 popular Train videos**.
