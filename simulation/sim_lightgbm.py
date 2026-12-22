@@ -1,5 +1,3 @@
-"""Standalone feed simulation module for Path A (Multi-Signal LightGBM)."""
-
 import argparse
 import os
 import pickle
@@ -17,9 +15,8 @@ VIDEO_COL_NAMES = [
 OUTPUT_COLS = ["video_id", "author_id", "orig_tag", "p_click", "p_lv", "p_like", "est_sec", "score"]
 
 
+# standalone simulator backed by saved LightGBM models
 class LightGBMFeedSimulator:
-    """Loads saved Path A LightGBM artifacts and serves ranked Top-K recommendations."""
-
     def __init__(self, art_dir=DEFAULT_ART_DIR, pool_size=500):
         self.art_dir = Path(art_dir)
         bundle = pickle.load(open(self.art_dir / "path_a_lgbm.pkl", "rb"))
@@ -51,6 +48,7 @@ class LightGBMFeedSimulator:
         self.u_lookup = self.user_profiles.set_index("user_id", drop=False)
         self.vid_cols = [c for c in VIDEO_COL_NAMES if c in self.cands.columns]
 
+    # skip consecutive videos from the same author
     def _diverse_top_k(self, pool, k):
         chosen, last_author = [], None
         for _, row in pool.iterrows():
@@ -63,8 +61,8 @@ class LightGBMFeedSimulator:
             return pd.DataFrame(columns=OUTPUT_COLS)
         return pd.DataFrame(chosen)[OUTPUT_COLS].round(4)
 
+    # score candidate rows with all four LightGBM models
     def score_pool(self, user_id, pool):
-        """Scores an explicit candidate DataFrame using all 4 Path A LightGBM models."""
         if len(pool) == 0:
             return pd.DataFrame(columns=OUTPUT_COLS)
 
@@ -91,38 +89,38 @@ class LightGBMFeedSimulator:
         )
         return scored.sort_values("score", ascending=False)
 
+    # filter seen items and return top k
     def recommend(self, user_id, seen_set=None, k=10):
-        """Returns a diverse Top-K feed from the active LightGBM candidate pool."""
         seen = seen_set or set()
         pool = self.cands[~self.cands["video_id"].isin(seen)]
         scored = self.score_pool(user_id, pool)
         return self._diverse_top_k(scored, int(k))
 
 
+# Gradio interface for the LightGBM simulator
 def build_app(sim: LightGBMFeedSimulator):
-    """Builds the standalone Gradio simulation UI for Path A (LightGBM)."""
-    with gr.Blocks(title="KuaiRand-1K Simulator — LightGBM") as demo:
-        gr.Markdown("### KuaiRand-1K Feed Simulator — Path A (Multi-Signal LightGBM)")
+    with gr.Blocks(title="KuaiRand-1K LightGBM Simulator") as demo:
+        gr.Markdown("### KuaiRand-1K Feed Simulator (LightGBM)")
         with gr.Row():
-            uid_in = gr.Number(value=sim.default_user, label="Encoded user_id (0 = guest)")
+            uid_in = gr.Number(value=sim.default_user, label="user_id (0 = guest)")
             k_in = gr.Slider(minimum=5, maximum=20, value=10, step=1, label="Top K")
-            vid_in = gr.Number(value=0, label="video_id to mark as seen/skip")
+            vid_in = gr.Number(value=0, label="video_id")
 
         seen_s = gr.State(set())
-        status = gr.Textbox(value="Seen count: 0", label="Session Status", interactive=False)
-        out = gr.Dataframe(label="Top-K Feed (LightGBM)")
+        status = gr.Textbox(value="Seen: 0", label="Session", interactive=False)
+        out = gr.Dataframe(label="Top-K Feed")
 
         def get_feed(u, k, s):
-            return sim.recommend(u, s, int(k)), f"Seen count: {len(s)}"
+            return sim.recommend(u, s, int(k)), f"Seen: {len(s)}"
 
         def mark_seen(u, v, k, s):
             vid = int(v) if v is not None else 0
             new_s = (s | {vid}) if vid != 0 else s
-            return sim.recommend(u, new_s, int(k)), new_s, f"Seen count: {len(new_s)} (skipped video_id={vid})"
+            return sim.recommend(u, new_s, int(k)), new_s, f"Seen: {len(new_s)} (skipped {vid})"
 
         def reset_session(u, k):
             empty = set()
-            return sim.recommend(u, empty, int(k)), empty, "Session reset | Seen count: 0"
+            return sim.recommend(u, empty, int(k)), empty, "Seen: 0"
 
         with gr.Row():
             gr.Button("Get Feed", variant="primary").click(get_feed, [uid_in, k_in, seen_s], [out, status])
@@ -132,15 +130,15 @@ def build_app(sim: LightGBMFeedSimulator):
     return demo
 
 
+# CLI entrypoint
 def main():
-    parser = argparse.ArgumentParser(description="Run standalone LightGBM feed simulator.")
-    parser.add_argument("--art-dir", default=DEFAULT_ART_DIR, help="Path to artifacts directory.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--art-dir", default=DEFAULT_ART_DIR)
     parser.add_argument("--share", action="store_true", default="COLAB_RELEASE_TAG" in os.environ)
     args = parser.parse_args()
 
     sim = LightGBMFeedSimulator(art_dir=args.art_dir)
-    demo = build_app(sim)
-    demo.launch(share=args.share, show_error=True)
+    build_app(sim).launch(share=args.share, show_error=True)
 
 
 if __name__ == "__main__":
